@@ -10,8 +10,9 @@ reach the chunker**, so strategies can be compared honestly.
 
 Chunking and strategy configuration are wired end-to-end and tested. The
 retrieval, generation, reranking, and A/B-benchmarking layers are **scaffolding
-only** — declared in the architecture diagram below but not implemented. See
-[What is and isn't implemented](#what-is-and-isnt-implemented).
+only** — not implemented. The
+[What is and isn't implemented](#what-is-and-isnt-implemented) table below
+states exactly which layers work and which do not.
 
 ## Quick start
 
@@ -64,10 +65,12 @@ metrics:
   - mrr
 ```
 
-Every parameter here changes runtime behaviour. `src/config.py` loads and
-validates it (rejecting `chunk_overlap >= chunk_size`, which would otherwise
-make the chunker loop forever), and the chunker and API read from it rather
-than hardcoding values.
+Every parameter under `strategies:` reaches the chunker and is echoed by the
+API. `src/config.py` loads and validates it (rejecting
+`chunk_overlap >= chunk_size`, which would otherwise make the chunker loop
+forever). The `vector_store` and `metrics` sections are placeholders for the
+retrieval and evaluation layers, which are not implemented — nothing reads
+them yet, and a typo there is silently accepted.
 
 ## API
 
@@ -90,13 +93,18 @@ Strategies actually declared in `config/config.yaml`.
     "top_k": 5,
     "rerank": true
   },
-  "chunk_count_for_query": 5,
-  "strategy": "optimized"
+  "chunk_count_for_query": 1,
+  "strategy": "optimized",
+  "answer": null,
+  "sources": [],
+  "latency_ms": null
 }
 ```
 
 `resolved_strategy` echoes the values the request actually resolved to, so a
-config change is observable through the API. `answer`, `sources`, and
+config change is observable through the API. `chunk_count_for_query` counts
+chunks of the **query string** at that strategy's geometry — 25 characters at
+300/100 yields 1, not a retrieval result. `answer`, `sources`, and
 `latency_ms` are `null` until the retrieval layer is implemented.
 
 An unknown strategy returns `400` with the list of available names, rather
@@ -109,7 +117,7 @@ than silently falling back.
 | `src/config.py` — load + validate strategies | **Implemented, tested** |
 | `src/ingestion/chunker.py` — config-driven chunking | **Implemented, tested** |
 | `src/api/app.py` — strategy resolution + endpoints | **Implemented, tested** |
-| `scripts/index_documents.py` — `--input`/`--strategy` CLI | **Implemented, tested** |
+| `scripts/index_documents.py` — `--input`/`--strategy` CLI | Implemented, not tested |
 | `src/retrieval/` — FAISS index, embeddings | Scaffolding (module exists, unwired) |
 | `src/generation/` — LLM answer generation | Scaffolding (empty) |
 | Reranking (`rerank: true` is parsed, not applied) | Parsed only |
@@ -153,7 +161,8 @@ distributed-rag-pipeline-optimizer/
 ├── scripts/
 │   └── index_documents.py
 └── tests/
-    └── test_chunker.py
+    ├── test_chunker.py
+    └── test_api.py
 ```
 
 ## License

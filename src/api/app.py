@@ -7,6 +7,8 @@ README advertises was unreachable. It now resolves the strategy, reports
 the resolved chunking/retrieval parameters, and surfaces a real error when
 the requested combination cannot be satisfied.
 """
+from __future__ import annotations
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
@@ -35,21 +37,25 @@ async def strategies():
 
 @app.post("/query")
 async def query_rag(request: QueryRequest):
+    """Resolve the named strategy and report the geometry it produced.
+
+    Errors are 4xx, never 500: an unknown strategy is a KeyError, and a
+    strategy whose values are invalid is a ValueError from config
+    validation. Both are caught here so a malformed config.yaml is a client
+    error with a usable message rather than an opaque Internal Server Error.
+    """
     try:
         resolved = get_strategy(request.strategy)
-    except KeyError as exc:
+    except (KeyError, ValueError) as exc:
         available = list_strategies()
         raise HTTPException(
             status_code=400,
-            detail=f"unknown strategy {request.strategy!r}; available: {available}",
+            detail=f"{exc}; available: {available}",
         ) from exc
 
-    # The whole point of the exercise: chunk the query-sized sample using the
-    # strategy's own geometry so a config change is observable here.
-    try:
-        chunks = chunk_text_for_strategy(request.query, request.strategy)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # chunk_text_for_strategy is only reached for a strategy get_strategy has
+    # already accepted, so its own validation cannot fire here.
+    chunks = chunk_text_for_strategy(request.query, request.strategy)
 
     effective_top_k = request.top_k if request.top_k is not None else resolved.top_k
 
@@ -65,5 +71,6 @@ async def query_rag(request: QueryRequest):
             "top_k": effective_top_k,
             "rerank": resolved.rerank,
         },
+        # Chunks of the query string itself, not of indexed documents.
         "chunk_count_for_query": len(chunks),
     }

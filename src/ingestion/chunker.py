@@ -21,15 +21,22 @@ def chunk_text(
     """Chunk ``text`` into overlapping segments.
 
     Precedence: explicit args > named strategy > "baseline" strategy from
-    config.yaml. Passing a strategy name and an explicit chunk_size keeps
-    the explicit value, so callers can still override per-call.
+    config.yaml. A named strategy is always validated, so a typo raises
+    rather than silently chunking with the wrong geometry.
+
+    When only ``chunk_size`` is explicit, the strategy's overlap is clamped
+    to ``chunk_size - 1`` so an explicit size is never rejected because of a
+    config value the caller never passed.
     """
-    if chunk_size is None or overlap is None:
-        resolved = get_strategy(strategy or "baseline")
-        if chunk_size is None:
-            chunk_size = resolved.chunk_size
-        if overlap is None:
-            overlap = resolved.chunk_overlap
+    resolved = get_strategy(strategy) if strategy is not None else get_strategy("baseline")
+
+    if chunk_size is None:
+        chunk_size = resolved.chunk_size
+    elif overlap is None:
+        overlap = min(resolved.chunk_overlap, chunk_size - 1)
+
+    if overlap is None:
+        overlap = resolved.chunk_overlap
 
     if chunk_size <= 0:
         raise ValueError(f"chunk_size must be > 0, got {chunk_size}")
@@ -46,8 +53,17 @@ def chunk_text(
     text_len = len(text)
 
     while start < text_len:
-        end = start + chunk_size
-        chunks.append(text[start:end])
+        end = min(start + chunk_size, text_len)
+        # Skip whitespace-only pieces — they carry no content, and indexing
+        # them would write a meaningless vector and inflate the chunk count.
+        piece = text[start:end]
+        if piece.strip():
+            chunks.append(piece)
+        # Stop once a chunk reaches the end. Continuing would emit a final
+        # chunk that duplicates the previous chunk's tail whenever the
+        # remaining span is shorter than `overlap`.
+        if end == text_len:
+            break
         start += chunk_size - overlap
 
     return chunks
